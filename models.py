@@ -509,7 +509,9 @@ class Job(Base):
     plan_dev_cost: Mapped[Optional[float]] = mapped_column(Float, nullable=True, doc="Плановая стоимость освоения по бизнес-плану")
     bpstr: Mapped[int] = mapped_column(Integer, ForeignKey('businessplanstr.id', ondelete='CASCADE'), nullable=True)
     bpstr_back: Mapped["BusinessPlanStr"] = relationship('BusinessPlanStr', back_populates='job_back')   # Обратная связь
-    task_back: Mapped[list["Task"]] = relationship('Task', back_populates='job_back')   # Обратная связь
+    # task_back: Mapped[list["Task"]] = relationship('Task', back_populates='job_back')   # Обратная связь
+    task: Mapped[int] = mapped_column(Integer, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=True)
+    task_back: Mapped["Task"] = relationship("Task", back_populates="job_back")
 
     def __str__(self):
         return f"{self.id} - {self.bpstr_back.name}"
@@ -615,10 +617,10 @@ class Task(Base):
     comment_back: Mapped[list['Comment']] = relationship('Comment', back_populates='task_back', cascade='all, delete-orphan', passive_deletes=True)   # Обратная связь
     # paymentBpTask: Mapped[list['PaymentBPTask']] = relationship('PaymentBPTask', back_populates='task_back', cascade='all, delete-orphan', passive_deletes=True)   # Обратная связь
 
-    job: Mapped[int] = mapped_column(Integer, ForeignKey('job.id', ondelete='CASCADE'), nullable=True)
-    job_back: Mapped["Job"] = relationship('Job', back_populates='task_back')   # Обратная связь
+    # job: Mapped[int] = mapped_column(Integer, ForeignKey('job.id', ondelete='CASCADE'), nullable=True)
+    # job_back: Mapped["Job"] = relationship('Job', back_populates='task_back')   # Обратная связь
     actual_bp: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", doc="Актуальность")
-
+    job_back: Mapped[list["Job"]] = relationship("Job", back_populates="task_back", cascade="all, delete-orphan")
 
     def __str__(self):
         return f"{self.name}"

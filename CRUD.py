@@ -6,14 +6,20 @@ from models import engine, Task
 if __name__ == "__main__":
     # with Session(engine) as session:
         with engine.begin() as conn:
-
-        #     # BusinessPlanStr
             conn.execute(text("""
-                ALTER TABLE geo_umzr.businessplanstr
-                ADD COLUMN source_id INTEGER
-                REFERENCES geo_umzr.businessplanstr(id)
+                ALTER TABLE job
+                ADD COLUMN task INTEGER
+                REFERENCES tasks(id)
                 ON DELETE CASCADE;
             """))
+
+        # #     # BusinessPlanStr
+        #     conn.execute(text("""
+        #         ALTER TABLE geo_umzr.businessplanstr
+        #         ADD COLUMN source_id INTEGER
+        #         REFERENCES geo_umzr.businessplanstr(id)
+        #         ON DELETE CASCADE;
+        #     """))
 
         #     # Task
         #     conn.execute(text("""

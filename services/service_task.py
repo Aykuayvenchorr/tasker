@@ -1,6 +1,6 @@
 from datetime import date
 from typing import List
-from models import SessionLocal, Task, Employee, TaskStatusEnum, TaskImportanceEnum, Company, PlanDateStart, PlanDateEnd, PlanCost, License, Division, Project, Facility, Permission
+from models import SessionLocal, Task, Job, Employee, TaskStatusEnum, TaskImportanceEnum, Company, PlanDateStart, PlanDateEnd, PlanCost, License, Division, Project, Facility, Permission
 from sqlalchemy import or_
 
 
@@ -607,19 +607,30 @@ class ServiceTask():
         finally:
             db.close()
 
+
     @staticmethod
     def get_plan_date_end(pk):
-        """Получение плановой даты окончания у задачи"""
-        db = SessionLocal()
-        try:
-            plan_date_end = db.query(PlanDateEnd).filter(PlanDateEnd.task == pk, PlanDateEnd.actual == True).one_or_none()
-            return plan_date_end
-        except Exception as e:
-            db.rollback()
-            print(f'Ошибка получения плановой даты окончания у задачи: {e}')
-            return None
-        finally:
-                db.close()
+        """Получение последней актуальной плановой даты окончания задачи"""
+        with SessionLocal() as db:
+            try:
+                plan_date_end = (
+                    db.query(PlanDateEnd)
+                    .filter(
+                        PlanDateEnd.task == pk,
+                        PlanDateEnd.actual == True
+                    )
+                    .order_by(PlanDateEnd.id.desc())
+                    .first()
+                )
+
+                return plan_date_end
+
+            except Exception as e:
+                print(
+                    f'Ошибка получения плановой даты окончания у задачи: {e}'
+                )
+                return None
+
 
     @staticmethod
     def get_task_hub(task):
@@ -691,13 +702,18 @@ class ServiceTask():
 
     @staticmethod
     def get_tasks_by_job(job_id):
-        db = SessionLocal() 
-        try:
-            tasks = db.query(Task).filter(Task.job == int(job_id)).all()
-            return tasks
-        except Exception as e:
-            db.rollback()
-            print(f'Ошибка get_tasks_by_job: {e}')
-            return None
-        finally:
-            db.close()        
+        with SessionLocal() as db:
+            try:
+                tasks = (
+                    db.query(Task)
+                    .join(Job, Job.task == Task.id)
+                    .filter(Job.id == int(job_id))
+                    .all()
+                )
+
+                return tasks
+
+            except Exception as e:
+                db.rollback()
+                print(f'Ошибка get_tasks_by_job: {e}')
+                return None     

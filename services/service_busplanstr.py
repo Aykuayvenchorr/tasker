@@ -230,6 +230,7 @@ class ServiceBusplanStr:
     # 4. СОЗДАНИЕ JOB И TASK
     # =========================================================
 
+    
     @staticmethod
     def db_job_task_insert(
         bpstr_id,
@@ -258,14 +259,14 @@ class ServiceBusplanStr:
         projects=None,
     ):
         """
-        Создать Job и связанную с ним Task.
+        Создать Task и связанную с ней Job.
 
         Последовательность:
-        1. Получаем существующую строку BusinessPlanStr.
-        2. Создаём Job и связываем его со строкой БП.
-        3. Получаем ID Job.
-        4. Создаём Task и связываем её с Job.
-        5. Добавляем области задачи.
+        1. Проверяем существование строки BusinessPlanStr.
+        2. Создаём Task.
+        3. Создаём Job и связываем её с Task и строкой БП.
+        4. Добавляем области задачи.
+        5. Создаём плановые даты и стоимость для Task.
         6. Сохраняем всё одной транзакцией.
         """
 
@@ -276,9 +277,7 @@ class ServiceBusplanStr:
         projects = projects or []
 
         with SessionLocal() as db:
-
             try:
-
                 # -------------------------------------------------
                 # 1. Проверяем существование строки БП
                 # -------------------------------------------------
@@ -295,24 +294,7 @@ class ServiceBusplanStr:
                     )
 
                 # -------------------------------------------------
-                # 2. Создаём Job
-                # -------------------------------------------------
-
-                job = Job(
-                    bpstr=bpstr.id,
-                    dt_start=dt_start,
-                    dt_end=dt_end,
-                    plan_fin_dt=plan_fin_dt,
-                    plan_fin_cost=plan_fin_cost,
-                    plan_dev_dt=plan_dev_dt,
-                    plan_dev_cost=plan_dev_cost,
-                )
-
-                db.add(job)
-                db.flush()
-
-                # -------------------------------------------------
-                # 3. Создаём Task
+                # 2. Создаём Task
                 # -------------------------------------------------
 
                 task = Task(
@@ -323,10 +305,27 @@ class ServiceBusplanStr:
                     importance=importance,
                     status=TaskStatusEnum.NOT_STARTED,
                     doc=doc,
-                    job=job.id,
                 )
 
                 db.add(task)
+                db.flush()
+
+                # -------------------------------------------------
+                # 3. Создаём Job
+                # -------------------------------------------------
+
+                job = Job(
+                    task=task.id,
+                    bpstr=bpstr.id,
+                    dt_start=dt_start,
+                    dt_end=dt_end,
+                    plan_fin_dt=plan_fin_dt,
+                    plan_fin_cost=plan_fin_cost,
+                    plan_dev_dt=plan_dev_dt,
+                    plan_dev_cost=plan_dev_cost,
+                )
+
+                db.add(job)
                 db.flush()
 
                 # -------------------------------------------------
@@ -355,11 +354,7 @@ class ServiceBusplanStr:
                 # -------------------------------------------------
 
                 for division in divisions:
-
-                    division_obj = db.get(
-                        Division,
-                        division[0]
-                    )
+                    division_obj = db.get(Division, division[0])
 
                     if division_obj:
                         task.divisions.append(division_obj)
@@ -369,40 +364,36 @@ class ServiceBusplanStr:
                 # -------------------------------------------------
 
                 for facility in facilities:
-
-                    facility_obj = db.get(
-                        Facility,
-                        facility[0]
-                    )
+                    facility_obj = db.get(Facility, facility[0])
 
                     if facility_obj:
                         task.facilities.append(facility_obj)
 
                 # -------------------------------------------------
-                # 9. Сохраняем Job, Task и области
+                # 9. Создаём плановые даты задачи
                 # -------------------------------------------------
-                # # 9. Создаём плановые даты задачи
 
                 pds = PlanDateStart(
                     task=task.id,
                     dt_start=dt_start,
                     employee_created=employee_created
                 )
-    
+
                 pde = PlanDateEnd(
                     task=task.id,
                     dt_end=dt_end,
                     employee_created=employee_created
                 )
-    
+
                 db.add_all([pds, pde])
-    
+
+                # -------------------------------------------------
                 # 10. Создаём плановую стоимость задачи
-    
+                # -------------------------------------------------
+
                 if (
                     plan_fin_cost is not None
-                    and plan_dev_cost is not None
-                    and (plan_fin_cost > 0 or plan_dev_cost > 0)
+                    or plan_dev_cost is not None
                 ):
                     pc = PlanCost(
                         task=task.id,
@@ -411,11 +402,13 @@ class ServiceBusplanStr:
                         plan_dev_dt=plan_dev_dt,
                         plan_dev_cost=plan_dev_cost
                     )
-    
+
                     db.add(pc)
-    
-                # 11. Сохраняем все записи одной транзакцией
-    
+
+                # -------------------------------------------------
+                # 11. Сохраняем всё одной транзакцией
+                # -------------------------------------------------
+
                 db.commit()
 
                 return True, (
@@ -424,9 +417,9 @@ class ServiceBusplanStr:
                 )
 
             except Exception as e:
-
                 db.rollback()
 
                 return False, (
                     f"Ошибка при создании сроков, оплаты и задачи: {e}"
                 )
+
