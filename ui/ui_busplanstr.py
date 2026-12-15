@@ -58,14 +58,36 @@ class UiBusplanStr:
         job_id = st.session_state.get("job_selected_id")
         
         if bpstr_id:
-            st.button(
-                "Добавить сроки, оплату и задачу",
-                type="primary",
-                key="add_job_task",
-                on_click=lambda: st.session_state.update({
-                    "show_add_job_task": True
-                })
-            )
+            col1, col2 = st.columns([2, 1])
+
+            with col1:
+                st.button(
+                    "Добавить сроки, оплату и задачу",
+                    type="primary",
+                    width="stretch",
+                    key="add_job_task",
+                    on_click=lambda: st.session_state.update({
+                        "show_add_job_task": True
+                    })
+                )
+
+            with col2:
+                if st.button(
+                    "Удалить строку",
+                    width="stretch",
+                    key=f"delete_bpstr_{bpstr_id}"
+                ):
+                    res, msg = ServiceBusplanStr.db_busplanstr_delete(
+                        bpstr_id
+                    )
+
+                    if res:
+                        st.session_state.pop("bpstr_selected_id", None)
+                        st.session_state.pop("job_selected_id", None)
+                        st.success(msg)
+                        st.rerun()
+                    else:
+                        st.error(msg)
     
         if st.session_state.get("show_add_job_task") and bpstr_id:
             UiBusplanStr.render_dialog_add_job_task(bpstr_id)
@@ -102,7 +124,7 @@ class UiBusplanStr:
 
     @staticmethod
     @st.dialog(
-        title="Добавление строки бизнес-плана",
+        title="Добавление строк бизнес-плана",
         width="large",
         dismissible=False,
         on_dismiss="ignore"
@@ -115,117 +137,277 @@ class UiBusplanStr:
             st.warning("Сначала выберите бизнес-план.")
             return
 
-        placeholder = st.empty()
-
         st.subheader(f"Бизнес-план: {busplan.name}")
 
-        options = ServiceBusplanStr.get_form_options(busplan.project)
-
-        if options is None:
-            st.error("Не удалось загрузить данные для заполнения формы.")
-            return
-
-        st.subheader("Строка бизнес-плана")
-
-        # Значение по умолчанию — ГПН-ГЕО.
-        company_index = next(
-            (
-                i for i, company in enumerate(options["companies"])
-                if company[1] == "ГПН-ГЕО"
-            ),
-            0
+        mode = st.radio(
+            "Способ добавления",
+            [
+                "Создать новую строку",
+                "Скопировать строки из другого бизнес-плана"
+            ],
+            key="bpstr_add_mode",
+            horizontal=False
         )
 
-        # Значение по умолчанию — Поиск.
-        stage_index = next(
-            (
-                i for i, stage in enumerate(options["stages"])
-                if stage[1] == "Поиск"
-            ),
-            0
-        )
+        # =====================================================
+        # 1. СОЗДАНИЕ НОВОЙ СТРОКИ
+        # =====================================================
 
-        company_id = UiBusplanStr.select_option(
-            "Компания",
-            options["companies"],
-            "bpstr_company",
-            index=company_index
-        )
+        if mode == "Создать новую строку":
 
-        facility_id = UiBusplanStr.select_option(
-            "Объект бизнес-плана",
-            options["facilities"],
-            "bpstr_facility"
-        )
-
-        costitem_id = UiBusplanStr.select_option(
-            "Статья затрат",
-            options["costitems"],
-            "bpstr_costitem"
-        )
-
-        stage_id = UiBusplanStr.select_option(
-            "Этап проекта",
-            options["stages"],
-            "bpstr_stage",
-            index=stage_index
-        )
-
-        st.divider()
-
-        col1, col2 = st.columns([1, 1])
-
-        with col1:
-            save = st.button(
-                "Сохранить",
-                width="stretch",
-                type="primary"
+            options = ServiceBusplanStr.get_form_options(
+                busplan.project
             )
 
-        with col2:
-            cancel = st.button(
-                "Отмена",
-                width="stretch"
-            )
-
-        if cancel:
-            Helpers.form_close("busplanstr_show_form_add")
-
-        if save:
-
-            if company_id is None:
-                placeholder.error("Необходимо выбрать компанию.")
+            if options is None:
+                st.error("Не удалось загрузить данные.")
                 return
 
-            try:
-                res, msg = ServiceBusplanStr.db_busplanstr_insert(
-                    businessplan_id=busplan.id,
-                    company_id=company_id,
-                    facility_id=facility_id,
-                    costitem_id=costitem_id,
-                    stage_id=stage_id
+            company_index = next(
+                (
+                    i for i, company in enumerate(options["companies"])
+                    if company[1] == "ГПН-ГЕО"
+                ),
+                0
+            )
+
+            stage_index = next(
+                (
+                    i for i, stage in enumerate(options["stages"])
+                    if stage[1] == "Поиск"
+                ),
+                0
+            )
+
+            company_id = UiBusplanStr.select_option(
+                "Компания",
+                options["companies"],
+                "bpstr_company",
+                index=company_index
+            )
+
+            facility_id = UiBusplanStr.select_option(
+                "Объект бизнес-плана",
+                options["facilities"],
+                "bpstr_facility"
+            )
+
+            costitem_id = UiBusplanStr.select_option(
+                "Статья затрат",
+                options["costitems"],
+                "bpstr_costitem"
+            )
+
+            stage_id = UiBusplanStr.select_option(
+                "Этап проекта",
+                options["stages"],
+                "bpstr_stage",
+                index=stage_index
+            )
+
+            st.divider()
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+                save = st.button(
+                    "Создать строку",
+                    type="primary",
+                    width="stretch",
+                    key="bpstr_create_save"
                 )
 
-                if res:
-                    placeholder.success(msg)
-                    time.sleep(1)
+            with col2:
+                cancel = st.button(
+                    "Отмена",
+                    width="stretch",
+                    key="bpstr_create_cancel"
+                )
 
-                    st.session_state.pop("bpstr_selected", None)
+            if cancel:
+                Helpers.form_close("busplanstr_show_form_add")
 
-                    Helpers.form_close("busplanstr_show_form_add")
+            if save:
 
+                if company_id is None:
+                    st.error("Необходимо выбрать компанию.")
+                    return
+
+                try:
+                    res, msg = ServiceBusplanStr.db_busplanstr_insert(
+                        businessplan_id=busplan.id,
+                        company_id=company_id,
+                        facility_id=facility_id,
+                        costitem_id=costitem_id,
+                        stage_id=stage_id
+                    )
+
+                    if res:
+                        st.success(msg)
+                        time.sleep(1)
+                        st.rerun()
+                    else:
+                        st.error(msg)
+
+                except Exception as e:
+                    st.error(
+                        f"Ошибка при создании строки бизнес-плана: {e}"
+                    )
+
+        # =====================================================
+        # 2. КОПИРОВАНИЕ СТРОК ИЗ ДРУГОГО БИЗНЕС-ПЛАНА
+        # =====================================================
+
+        else:
+
+            busplans = ServiceBusplanStr.get_busplans_for_copy(
+                project_id=busplan.project,
+                current_bp_id=busplan.id
+            )
+
+            if not busplans:
+                st.info(
+                    "В этом проекте нет других бизнес-планов."
+                )
+                return
+
+            selected_bp = st.selectbox(
+                "Бизнес-план-источник",
+                options=busplans,
+                format_func=lambda x: f"{x[1]} ({x[2]})",
+                key="bpstr_source_busplan"
+            )
+
+            if selected_bp is None:
+                return
+
+            source_bp_id = selected_bp[0]
+
+            source_rows = ServiceBusplanStr.get_bpstr_for_copy(
+                source_bp_id
+            )
+
+            if not source_rows:
+                st.info(
+                    "В выбранном бизнес-плане нет строк."
+                )
+                return
+
+            st.divider()
+            st.subheader("Выбор строк для копирования")
+
+                        
+            # -------------------------------------------------
+            # Выбор всех строк
+            # -------------------------------------------------
+
+            select_all_key = "bpstr_copy_all"
+            select_key = "bpstr_copy_selected"
+            source_key = "bpstr_copy_source_id"
+
+            # Если изменился бизнес-план-источник,
+            # сбрасываем предыдущий выбор.
+            if st.session_state.get(source_key) != source_bp_id:
+
+                st.session_state[source_key] = source_bp_id
+                st.session_state[select_all_key] = False
+                st.session_state[select_key] = []
+
+
+            # Callback срабатывает только при изменении галочки
+            def update_copy_selection():
+
+                if st.session_state[select_all_key]:
+                    st.session_state[select_key] = source_rows
                 else:
-                    placeholder.error(msg)
+                    st.session_state[select_key] = []
 
-            except Exception as e:
-                placeholder.error(
-                    f"Ошибка при создании строки бизнес-плана: {e}"
+
+            select_all = st.checkbox(
+                "Выбрать все строки",
+                key=select_all_key,
+                on_change=update_copy_selection
+            )
+
+
+            # -------------------------------------------------
+            # Список строк
+            # -------------------------------------------------
+
+            selected_rows = st.multiselect(
+                "Отметьте необходимые строки",
+                options=source_rows,
+                format_func=lambda x: x[1],
+                key=select_key
+            )
+
+
+            selected_ids = [
+                row[0] for row in selected_rows
+            ]
+
+            st.caption(
+                f"Выбрано строк: {len(selected_ids)} из {len(source_rows)}"
+            )
+
+            st.divider()
+
+            # -------------------------------------------------
+            # Сохранение
+            # -------------------------------------------------
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+                save = st.button(
+                    "Скопировать выбранные строки",
+                    type="primary",
+                    width="stretch",
+                    key="bpstr_copy_save",
+                    disabled=not selected_ids
                 )
+
+            with col2:
+                cancel = st.button(
+                    "Отмена",
+                    width="stretch",
+                    key="bpstr_copy_cancel"
+                )
+
+            if cancel:
+                Helpers.form_close("busplanstr_show_form_add")
+
+            if save:
+
+                try:
+                    res, msg = ServiceBusplanStr.db_busplanstr_copy(
+                        target_bp_id=busplan.id,
+                        source_row_ids=selected_ids
+                    )
+
+                    if res:
+                        st.success(msg)
+                        time.sleep(1)
+
+                        st.session_state.pop(select_key, None)
+                        st.session_state.pop(select_all_key, None)
+                        st.session_state.pop(source_key, None)
+
+                        st.rerun()
+
+                    else:
+                        st.error(msg)
+
+                except Exception as e:
+                    st.error(
+                        f"Ошибка копирования строк бизнес-плана: {e}"
+                    )
 
     # =========================================================
     # 3. ДОБАВЛЕНИЕ JOB И TASK К ВЫБРАННОЙ СТРОКЕ БП
     # =========================================================
 
+    
     @staticmethod
     @st.dialog(
         title="Добавление сроков, оплаты и задачи",
@@ -241,9 +423,7 @@ class UiBusplanStr:
             st.warning("Не выбран бизнес-план.")
             return
 
-        st.subheader(
-            f"Строка бизнес-плана № {bpstr_id}"
-        )
+        st.subheader(f"Строка бизнес-плана № {bpstr_id}")
 
         options = ServiceBusplanStr.get_form_options(
             busplan_selected.project
@@ -254,9 +434,24 @@ class UiBusplanStr:
             return
 
         # -----------------------------------------------------
-        # 1. СРОКИ И ОПЛАТА (JOB)
+        # 1. ВЫБОР РЕЖИМА
         # -----------------------------------------------------
 
+        mode = st.radio(
+            "Способ добавления задачи",
+            [
+                "Создать новую задачу",
+                "Выбрать существующую задачу"
+            ],
+            horizontal=True,
+            key=f"job_task_mode_{bpstr_id}"
+        )
+
+        # -----------------------------------------------------
+        # 2. СРОКИ И ОПЛАТА (JOB)
+        # -----------------------------------------------------
+
+        st.divider()
         st.subheader("Сроки и оплата")
 
         col1, col2 = st.columns(2)
@@ -306,110 +501,150 @@ class UiBusplanStr:
         st.divider()
 
         # -----------------------------------------------------
-        # 2. ДАННЫЕ ЗАДАЧИ
+        # 3. ДАННЫЕ ЗАДАЧИ
         # -----------------------------------------------------
 
-        st.subheader("Задача")
+        task_id = None
 
-        task_name = st.text_input(
-            "Наименование задачи",
-            key=f"job_task_name_{bpstr_id}"
-        )
+        if mode == "Создать новую задачу":
 
-        task_desc = st.text_area(
-            "Описание задачи",
-            key=f"job_task_desc_{bpstr_id}"
-        )
+            st.subheader("Новая задача")
 
-        employee_responsible = UiBusplanStr.select_option(
-            "Ответственный",
-            options["employees"],
-            f"job_employee_{bpstr_id}"
-        )
-
-        importance_names = {
-            TaskImportanceEnum.LOW: "Низкая",
-            TaskImportanceEnum.MIDDLE: "Средняя",
-            TaskImportanceEnum.HIGH: "Высокая"
-        }
-
-        importance = st.selectbox(
-            "Важность задачи",
-            options=list(importance_names.keys()),
-            format_func=lambda x: importance_names[x],
-            key=f"job_task_importance_{bpstr_id}",
-            index=2
-        )
-
-        doc = st.text_input(
-            "📂 Документы",
-            help="Место размещения документов",
-            key=f"job_task_doc_{bpstr_id}"
-        )
-
-        # -----------------------------------------------------
-        # 3. ОБЛАСТИ ЗАДАЧИ
-        # -----------------------------------------------------
-
-        busplan = ServiceBusplan.get_busplan__id(
-            busplan_selected.id
-        )
-
-        project = ServiceProject.get_project_by_busplan_id(
-            busplan.id
-        )
-
-        company_ids = ServiceProject.get_project_license_companies(
-            project.id
-        )
-
-        license_ids = ServiceProject.get_project_licenses(
-            project.id
-        )
-
-        # Компания строки БП должна входить в области задачи.
-        bpstr_rows = ServiceBusplanStr.get_busplanstr_by_busplan(
-            busplan.id
-        )
-
-        selected_row = next(
-            (
-                row for row in bpstr_rows
-                if row["bpstr_id"] == bpstr_id
-            ),
-            None
-        )
-
-        if selected_row:
-            selected_company_id = selected_row.get("company_id")
-
-            if selected_company_id and selected_company_id not in company_ids:
-                company_ids.append(selected_company_id)
-
-        relation = {
-            "companies": company_ids,
-            "divisions": [project.division],
-            "projects": [busplan.project],
-            "licenses": license_ids,
-            "facilities": []
-        }
-
-        with st.expander(
-            label="🔖 Области задачи",
-            icon=":material/hub:"
-        ):
-
-            companies, licenses, divisions, facilities, projects = (
-                UiTasks.render_task_hub_h(relation)
+            task_name = st.text_input(
+                "Наименование задачи",
+                key=f"job_task_name_{bpstr_id}"
             )
+
+            task_desc = st.text_area(
+                "Описание задачи",
+                key=f"job_task_desc_{bpstr_id}"
+            )
+
+            employee_responsible = UiBusplanStr.select_option(
+                "Ответственный",
+                options["employees"],
+                f"job_employee_{bpstr_id}"
+            )
+
+            importance_names = {
+                TaskImportanceEnum.LOW: "Низкая",
+                TaskImportanceEnum.MIDDLE: "Средняя",
+                TaskImportanceEnum.HIGH: "Высокая"
+            }
+
+            importance = st.selectbox(
+                "Важность задачи",
+                options=list(importance_names.keys()),
+                format_func=lambda x: importance_names[x],
+                key=f"job_task_importance_{bpstr_id}",
+                index=2
+            )
+
+            doc = st.text_input(
+                "📂 Документы",
+                help="Место размещения документов",
+                key=f"job_task_doc_{bpstr_id}"
+            )
+
+            # -------------------------------------------------
+            # ОБЛАСТИ ЗАДАЧИ
+            # -------------------------------------------------
+
+            busplan = ServiceBusplan.get_busplan__id(
+                busplan_selected.id
+            )
+
+            project = ServiceProject.get_project_by_busplan_id(
+                busplan.id
+            )
+
+            company_ids = ServiceProject.get_project_license_companies(
+                project.id
+            )
+
+            license_ids = ServiceProject.get_project_licenses(
+                project.id
+            )
+
+            bpstr_rows = ServiceBusplanStr.get_busplanstr_by_busplan(
+                busplan.id
+            )
+
+            selected_row = next(
+                (
+                    row for row in bpstr_rows
+                    if row["bpstr_id"] == bpstr_id
+                ),
+                None
+            )
+
+            if selected_row:
+                selected_company_id = selected_row.get("company_id")
+
+                if (
+                    selected_company_id
+                    and selected_company_id not in company_ids
+                ):
+                    company_ids.append(selected_company_id)
+
+            relation = {
+                "companies": company_ids,
+                "divisions": [project.division],
+                "projects": [busplan.project],
+                "licenses": license_ids,
+                "facilities": []
+            }
+
+            with st.expander(
+                label="🔖 Области задачи",
+                icon=":material/hub:"
+            ):
+
+                companies, licenses, divisions, facilities, projects = (
+                    UiTasks.render_task_hub_h(relation)
+                )
+
+        else:
+
+            st.subheader("Существующая задача")
+
+            existing_tasks = (
+                ServiceBusplanStr.get_existing_tasks_for_bpstr(
+                    int(bpstr_id)
+                )
+            )
+
+            if not existing_tasks:
+                st.info(
+                    "Для этого проекта, объекта и статьи затрат "
+                    "пока нет подходящих задач. "
+                    "Выбери создание новой задачи."
+                )
+                task_id = None
+
+            else:
+
+                selected_task = st.selectbox(
+                    "Выбери задачу",
+                    options=existing_tasks,
+                    format_func=lambda x: x[1],
+                    key=f"existing_task_{bpstr_id}"
+                )
+
+                task_id = selected_task[0]
+
+                st.caption(
+                    "К выбранной задаче будут добавлены новые сроки "
+                    "и оплата. Существующие записи не изменятся."
+                )
 
         st.divider()
 
         # -----------------------------------------------------
-        # 4. СОХРАНЕНИЕ
+        # 4. КНОПКИ
         # -----------------------------------------------------
 
-        col1_btn, col2_btn = st.columns([1, 1])
+        col1_btn, col2_btn = st.columns(2)
 
         with col1_btn:
 
@@ -417,7 +652,11 @@ class UiBusplanStr:
                 "Сохранить",
                 type="primary",
                 width="stretch",
-                key=f"save_job_task_{bpstr_id}"
+                key=f"save_job_task_{bpstr_id}",
+                disabled=(
+                    mode == "Выбрать существующую задачу"
+                    and task_id is None
+                )
             )
 
         with col2_btn:
@@ -432,48 +671,76 @@ class UiBusplanStr:
             st.session_state["show_add_job_task"] = False
             st.rerun()
 
-        if save:
+        # -----------------------------------------------------
+        # 5. СОХРАНЕНИЕ
+        # -----------------------------------------------------
 
-            if not task_name.strip():
-                st.error(
-                    "Поле «Наименование задачи» обязательно для заполнения!"
-                )
-                return
+        if save:
 
             employee_created = st.session_state.employee.id
 
             try:
-                res, msg = ServiceBusplanStr.db_job_task_insert(
-                    bpstr_id=int(bpstr_id),
 
-                    # Данные Job
-                    dt_start=dt_start,
-                    dt_end=dt_end,
-                    plan_fin_dt=plan_fin_dt,
-                    plan_fin_cost=plan_fin_cost,
-                    plan_dev_dt=plan_dev_dt,
-                    plan_dev_cost=plan_dev_cost,
+                if mode == "Создать новую задачу":
 
-                    # Данные Task
-                    task_name=task_name.strip(),
-                    task_desc=task_desc or None,
-                    employee_created=employee_created,
-                    employee_responsible=employee_responsible,
-                    importance=importance,
-                    doc=doc or None,
+                    if not task_name.strip():
+                        st.error(
+                            "Поле «Наименование задачи» обязательно."
+                        )
+                        return
 
-                    # Области задачи
-                    companies=companies,
-                    licenses=licenses,
-                    divisions=divisions,
-                    facilities=facilities,
-                    projects=projects
-                )
+                    res, msg = ServiceBusplanStr.db_job_task_insert(
+                        bpstr_id=int(bpstr_id),
+
+                        # Данные Job
+                        dt_start=dt_start,
+                        dt_end=dt_end,
+                        plan_fin_dt=plan_fin_dt,
+                        plan_fin_cost=plan_fin_cost,
+                        plan_dev_dt=plan_dev_dt,
+                        plan_dev_cost=plan_dev_cost,
+
+                        # Данные Task
+                        task_name=task_name.strip(),
+                        task_desc=task_desc or None,
+                        employee_created=employee_created,
+                        employee_responsible=employee_responsible,
+                        importance=importance,
+                        doc=doc or None,
+
+                        # Области задачи
+                        companies=companies,
+                        licenses=licenses,
+                        divisions=divisions,
+                        facilities=facilities,
+                        projects=projects
+                    )
+
+                else:
+
+                    res, msg = ServiceBusplanStr.db_job_existing_task_insert(
+                        bpstr_id=int(bpstr_id),
+                        task_id=int(task_id),
+
+                        # Данные Job
+                        dt_start=dt_start,
+                        dt_end=dt_end,
+                        plan_fin_dt=plan_fin_dt,
+                        plan_fin_cost=plan_fin_cost,
+                        plan_dev_dt=plan_dev_dt,
+                        plan_dev_cost=plan_dev_cost
+                    )
 
                 if res:
                     st.success(msg)
                     time.sleep(1)
+
                     st.session_state["show_add_job_task"] = False
+
+                    # Сбрасываем выбранную оплату,
+                    # чтобы после сохранения обновился список.
+                    st.session_state.pop("job_selected_id", None)
+
                     st.rerun()
 
                 else:
@@ -481,8 +748,9 @@ class UiBusplanStr:
 
             except Exception as e:
                 st.error(
-                    f"Ошибка при создании сроков, оплаты и задачи: {e}"
+                    f"Ошибка при добавлении сроков, оплаты и задачи: {e}"
                 )
+
 
     # =========================================================
     # 4. ВЫПАДАЮЩИЙ СПИСОК

@@ -1,6 +1,7 @@
 from models import (
     SessionLocal,
     BusinessPlanStr,
+    BusinessPlan,
     Job,
     Task,
     Company,
@@ -423,3 +424,294 @@ class ServiceBusplanStr:
                     f"Ошибка при создании сроков, оплаты и задачи: {e}"
                 )
 
+    @staticmethod
+    def get_busplans_for_copy(project_id, current_bp_id):
+        """Бизнес-планы того же проекта, кроме текущего."""
+        with SessionLocal() as db:
+            try:
+                return (
+                    db.query(BusinessPlan.id, BusinessPlan.name, BusinessPlan.date)
+                    .filter(
+                        BusinessPlan.project == project_id,
+                        BusinessPlan.id != current_bp_id
+                    )
+                    .order_by(BusinessPlan.date.desc())
+                    .all()
+                )
+            except Exception as e:
+                print(f"Ошибка получения бизнес-планов: {e}")
+                return []
+
+
+    @staticmethod
+    def get_bpstr_for_copy(busplan_id):
+        """Получение строк выбранного бизнес-плана."""
+        with SessionLocal() as db:
+            try:
+                rows = (
+                    db.query(BusinessPlanStr)
+                    .filter(BusinessPlanStr.businessplan == busplan_id)
+                    .order_by(BusinessPlanStr.id)
+                    .all()
+                )
+
+                result = []
+
+                for row in rows:
+                    company = row.company_back.name if row.company_back else "—"
+                    facility = (
+                        row.bpfacility_back.name
+                        if row.bpfacility_back else "—"
+                    )
+                    costitem = (
+                        row.costitem_back.name
+                        if row.costitem_back else "—"
+                    )
+                    stage = row.stage_back.name if row.stage_back else "—"
+
+                    label = (
+                        f"№ {row.id} | {company} | {facility} | "
+                        f"{costitem} | {stage}"
+                    )
+
+                    result.append((row.id, label))
+
+                return result
+
+            except Exception as e:
+                print(f"Ошибка получения строк бизнес-плана: {e}")
+                return []
+
+
+    @staticmethod
+    def db_busplanstr_copy(target_bp_id, source_row_ids):
+        """Копирование выбранных строк без Job и Task."""
+
+        with SessionLocal() as db:
+            try:
+                if not source_row_ids:
+                    raise ValueError("Не выбраны строки для копирования.")
+
+                source_rows = (
+                    db.query(BusinessPlanStr)
+                    .filter(BusinessPlanStr.id.in_(source_row_ids))
+                    .all()
+                )
+
+                if len(source_rows) != len(set(source_row_ids)):
+                    raise ValueError("Некоторые исходные строки не найдены.")
+
+                target_bp = db.get(BusinessPlan, target_bp_id)
+
+                if target_bp is None:
+                    raise ValueError("Целевой бизнес-план не найден.")
+
+                for source in source_rows:
+                    new_row = BusinessPlanStr(
+                        businessplan=target_bp.id,
+                        company=source.company,
+                        bpfacility=source.bpfacility,
+                        costitem=source.costitem,
+                        stage=source.stage,
+                        source_id=source.id
+                    )
+
+                    db.add(new_row)
+
+                db.commit()
+
+                return True, f"Скопировано строк: {len(source_rows)}."
+
+            except Exception as e:
+                db.rollback()
+                return False, f"Ошибка копирования строк: {e}"
+
+
+    @staticmethod
+    def db_busplanstr_delete(bpstr_id):
+        with SessionLocal() as db:
+            try:
+                bpstr = db.get(BusinessPlanStr, int(bpstr_id))
+
+                if bpstr is None:
+                    return False, (
+                        f"Строка бизнес-плана № {bpstr_id} не найдена."
+                    )
+
+                # Проверяем наличие связанных Job с Task
+                has_task = (
+                    db.query(Job.id)
+                    .filter(
+                        Job.bpstr == bpstr_id,
+                        Job.task.isnot(None)
+                    )
+                    .first()
+                )
+
+                if has_task:
+                    return False, (
+                        "Нельзя удалить строку бизнес-плана: "
+                        "к ней привязана задача."
+                    )
+
+                db.delete(bpstr)
+                db.commit()
+
+                return True, (
+                    f"Строка бизнес-плана № {bpstr_id} успешно удалена."
+                )
+
+            except Exception as e:
+                db.rollback()
+                return False, f"Ошибка удаления строки: {e}"
+
+    @staticmethod
+    def get_existing_tasks_for_bpstr(bpstr_id):
+        """Получить существующие задачи для строки бизнес-плана."""
+
+        with SessionLocal() as db:
+            try:
+                bpstr = db.get(BusinessPlanStr, int(bpstr_id))
+
+                if bpstr is None:
+                    return []
+
+                bp = db.get(BusinessPlan, bpstr.businessplan)
+
+                if bp is None:
+                    return []
+
+                tasks = (
+                    db.query(
+                        Task.id,
+                        Task.name
+                    )
+                    .join(Job, Job.task == Task.id)
+                    .join(
+                        BusinessPlanStr,
+                        BusinessPlanStr.id == Job.bpstr
+                    )
+                    .join(
+                        BusinessPlan,
+                        BusinessPlan.id == BusinessPlanStr.businessplan
+                    )
+                    .filter(
+                        BusinessPlan.project == bp.project,
+                        BusinessPlanStr.bpfacility == bpstr.bpfacility,
+                        BusinessPlanStr.costitem == bpstr.costitem,
+                        Job.bpstr != bpstr.id,
+                        Job.task.isnot(None)
+                    )
+                    .distinct()
+                    .order_by(Task.name)
+                    .all()
+                )
+
+                return [
+                    (task.id, f"№ {task.id} | {task.name}")
+                    for task in tasks
+                ]
+
+            except Exception as e:
+                print(f"Ошибка получения существующих задач: {e}")
+                return []
+
+
+    @staticmethod
+    def db_job_existing_task_insert(
+        bpstr_id,
+        task_id,
+
+        # Данные Job
+        dt_start=None,
+        dt_end=None,
+        plan_fin_dt=None,
+        plan_fin_cost=None,
+        plan_dev_dt=None,
+        plan_dev_cost=None
+    ):
+        """Привязать существующую задачу к строке бизнес-плана."""
+
+        with SessionLocal() as db:
+            try:
+                bpstr = db.get(BusinessPlanStr, int(bpstr_id))
+
+                if bpstr is None:
+                    raise ValueError(
+                        f"Строка бизнес-плана № {bpstr_id} не найдена."
+                    )
+
+                bp = db.get(BusinessPlan, bpstr.businessplan)
+
+                if bp is None:
+                    raise ValueError("Бизнес-план не найден.")
+
+                # Проверяем, что задача действительно подходит
+                # по проекту, объекту и статье затрат.
+                task = (
+                    db.query(Task)
+                    .join(Job, Job.task == Task.id)
+                    .join(
+                        BusinessPlanStr,
+                        BusinessPlanStr.id == Job.bpstr
+                    )
+                    .join(
+                        BusinessPlan,
+                        BusinessPlan.id == BusinessPlanStr.businessplan
+                    )
+                    .filter(
+                        Task.id == task_id,
+                        BusinessPlan.project == bp.project,
+                        BusinessPlanStr.bpfacility == bpstr.bpfacility,
+                        BusinessPlanStr.costitem == bpstr.costitem,
+                        Job.bpstr != bpstr.id
+                    )
+                    .first()
+                )
+
+                if task is None:
+                    raise ValueError(
+                        "Выбранная задача не найдена или не соответствует "
+                        "проекту, объекту и статье затрат."
+                    )
+
+                # Проверяем, нет ли уже такой связи
+                existing_job = (
+                    db.query(Job.id)
+                    .filter(
+                        Job.bpstr == bpstr.id,
+                        Job.task == task.id
+                    )
+                    .first()
+                )
+
+                if existing_job:
+                    raise ValueError(
+                        "Эта задача уже привязана к данной строке бизнес-плана."
+                    )
+
+                # Создаём только Job
+                job = Job(
+                    task=task.id,
+                    bpstr=bpstr.id,
+                    dt_start=dt_start,
+                    dt_end=dt_end,
+                    plan_fin_dt=plan_fin_dt,
+                    plan_fin_cost=plan_fin_cost,
+                    plan_dev_dt=plan_dev_dt,
+                    plan_dev_cost=plan_dev_cost
+                )
+
+                db.add(job)
+                db.commit()
+
+                return True, (
+                    f"Сроки и оплата № {job.id} успешно добавлены "
+                    f"к существующей задаче № {task.id}."
+                )
+
+            except Exception as e:
+                db.rollback()
+                return False, (
+                    f"Ошибка привязки существующей задачи: {e}"
+                )
